@@ -26,15 +26,15 @@ html, body { margin: 0; background: var(--color-bg); color: var(--color-fg); fon
 .dash-select { font: inherit; font-size: var(--cds-font-size-caption); padding: 5px 28px 5px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background-color: var(--color-bg); color: var(--color-fg); }
 .mv-foot { margin-top: 28px; font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
 </style>
-<script src="vendor/d3.min.js"></script>
-<script src="data/levels.js"></script>
-<script src="data/totals.js"></script>
-<script src="data/world_labels.js"></script>
-<script src="data/art_bc.js"></script>
-<script src="data/art_celeste.js"></script>
-<script src="data/art_hk.js"></script>
-<script src="data/art_ori.js"></script>
-<script src="data/art_silksong.js"></script>
+<script src="vendor/d3.min.js?v=20261129"></script>
+<script src="data/levels.js?v=20261129"></script>
+<script src="data/totals.js?v=20261129"></script>
+<script src="data/world_labels.js?v=20261129"></script>
+<script src="data/art_bc.js?v=20261129"></script>
+<script src="data/art_celeste.js?v=20261129"></script>
+<script src="data/art_hk.js?v=20261129"></script>
+<script src="data/art_ori.js?v=20261129"></script>
+<script src="data/art_silksong.js?v=20261129"></script>
 <script>
 // Minimal local stand-in for the dashboard runtime used by the page code.
 window.dash = (function () {
@@ -49,7 +49,7 @@ window.dash = (function () {
     if (!pending[id]) {
       pending[id] = true;
       const s = document.createElement('script');
-      s.src = 'data/geo/' + id + '.js';
+      s.src = 'data/geo/' + id + '.js?v=20261129';
       s.onload = () => schedule();
       s.onerror = () => { failed[id] = true; schedule(); };
       document.head.appendChild(s);
