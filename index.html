@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metroidvania Map Sizes</title>
+<link rel="stylesheet" href="lib/theme.css">
+<script src="lib/d3.min.js"></script>
+<script src="lib/dash.js"></script>
+</head>
+<body>
+<div id="dash-root">
+<style>
+.mv { display: grid; gap: var(--cds-gap-xl); position: relative; }
+.mv-head h1 { font-family: var(--font-anthropic-serif); font-weight: 400; font-size: var(--cds-font-size-title); margin: 0 0 var(--cds-gap-sm); text-wrap: balance; }
+.mv-head p { margin: 0 0 var(--cds-gap-sm); color: var(--color-fg-muted); max-width: 75ch; }
+.mv-section { display: grid; gap: var(--cds-gap-md); min-width: 0; }
+.mv-section h2 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); }
+.mv-note { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); margin: 0; max-width: 80ch; }
+.mv-wrap { overflow: auto; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+.mv-cmp { border-collapse: collapse; width: 100%; min-width: 900px; table-layout: fixed; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.mv-cmp th, .mv-cmp td { padding: 6px 10px; border-bottom: 1px solid var(--color-border-line); border-right: 1px solid var(--color-border-line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.mv-cmp th:last-child, .mv-cmp td:last-child { border-right: 0; }
+.mv-cmp thead th { background: var(--color-panel); position: sticky; top: 0; font-weight: var(--cds-font-weight-medium); }
+.mv-cmp th[scope=row] { font-weight: 400; color: var(--color-fg-muted); width: 20%; }
+.mv-cmp td.mv-txt { font-variant-numeric: normal; }
+.mv-cmp td.mv-blank .mv-x { display: none; }
+.mv-cmp tr.mv-grp th { background: var(--color-panel); font-weight: var(--cds-font-weight-medium); padding-top: 12px; border-right: 0; }
+.mv-controls { display: flex; flex-wrap: wrap; gap: var(--cds-gap-sm); align-items: center; }
+.mv-controls input[type=search] { padding: 6px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-bg); color: var(--color-fg); font: inherit; width: 14rem; max-width: 100%; }
+.mv-controls label, .mv-layers label { display: inline-flex; gap: 6px; align-items: center; font-size: var(--cds-font-size-caption); }
+.mv-layers { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 8px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); }
+.mv-layers .mv-sw { width: 12px; height: 12px; border-radius: 2px; display: inline-block; border: 1px solid rgba(255,255,255,0.25); }
+.mv-btn { font: inherit; font-size: var(--cds-font-size-caption); padding: 4px 10px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); background: var(--color-panel); color: var(--color-fg); cursor: pointer; white-space: nowrap; }
+.mv-btn:hover { border-color: var(--color-fg-muted); }
+.mv-btn:focus-visible { outline: 2px solid var(--color-fg); outline-offset: 1px; }
+.mv-btn:disabled { opacity: 0.5; cursor: default; }
+.mv-stage { position: relative; background: #12141a; border-radius: var(--cds-radius); overflow: hidden; touch-action: none; cursor: grab; }
+.mv-stage.mv-drag { cursor: grabbing; }
+.mv-stage { touch-action: pan-y; }
+.mv-world { height: min(72vh, 760px); min-height: 360px; }
+.mv-world canvas { display: block; width: 100%; height: 100%; }
+.mv-stage .mv-hint { position: absolute; left: 8px; bottom: 6px; font-size: var(--cds-font-size-caption); color: #9aa3b5; pointer-events: none; }
+.mv-stage .mv-msg { position: absolute; inset: 0; display: grid; place-items: center; color: #9aa3b5; font-size: var(--cds-font-size-caption); pointer-events: none; }
+.mv-tip { position: absolute; pointer-events: none; background: var(--cds-surface-popover); color: var(--color-fg); border: 1px solid var(--cds-border); box-shadow: var(--cds-shadow-popover); border-radius: var(--cds-radius); padding: 4px 8px; font-size: var(--cds-font-size-caption); white-space: nowrap; }
+.mv-tablewrap { overflow: auto; max-height: 720px; border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); }
+.mv-table { border-collapse: collapse; width: 100%; font-size: var(--cds-font-size-caption); font-variant-numeric: tabular-nums; }
+.mv-table th, .mv-table td { padding: 5px 10px; border-bottom: 1px solid var(--color-border-line); text-align: right; white-space: nowrap; }
+.mv-table th:nth-child(-n+3), .mv-table td:nth-child(-n+3) { text-align: left; }
+.mv-table thead th { position: sticky; top: 0; background: var(--color-panel); cursor: pointer; user-select: none; z-index: 1; }
+.mv-table thead th.mv-nosort { cursor: default; }
+.mv-table tr.mv-off td { color: var(--color-fg-muted); }
+.mv-modal { position: absolute; inset: 0; z-index: 20; }
+.mv-modal[hidden] { display: none !important; }
+.mv-modal.mv-fixed { position: fixed; }
+.mv-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.55); }
+.mv-dialog { position: absolute; left: 50%; transform: translateX(-50%); width: min(1200px, calc(100% - 32px)); background: var(--color-bg); border: 1px solid var(--color-border-line); border-radius: var(--cds-radius); box-shadow: var(--cds-shadow-popover); padding: var(--cds-pad-lg); display: grid; gap: var(--cds-gap-sm); max-height: calc(100vh - 48px); overflow: auto; }
+.mv-modal.mv-fixed .mv-dialog { top: 50% !important; transform: translate(-50%, -50%); }
+.mv-dlg-head { display: flex; justify-content: space-between; align-items: start; gap: var(--cds-gap-md); }
+.mv-dlg-head h3 { margin: 0; font-size: var(--cds-font-size-heading); font-weight: var(--cds-font-weight-medium); overflow-wrap: anywhere; }
+.mv-dlg-meta { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); font-variant-numeric: tabular-nums; }
+.mv-level { height: min(62vh, 640px); min-height: 280px; }
+.mv-level svg { display: block; width: 100%; height: 100%; }
+.mv-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--color-border-line); }
+.mv-tab { font: inherit; padding: 8px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: var(--cds-radius) var(--cds-radius) 0 0; background: transparent; color: var(--color-fg-muted); cursor: pointer; margin-bottom: -1px; }
+.mv-tab[aria-selected="true"] { background: var(--color-bg); color: var(--color-fg); border-color: var(--color-border-line); font-weight: var(--cds-font-weight-medium); }
+.mv-tab:focus-visible { outline: 2px solid var(--color-fg); outline-offset: -2px; }
+.mv.mv-only-dkov .mv-cmp .g-hk, .mv.mv-only-dkov .mv-cmp .g-silksong, .mv.mv-only-dkov .mv-cmp .g-ninesols, .mv.mv-only-dkov .mv-cmp .g-ori, .mv.mv-only-dkov .mv-cmp .g-celeste { display: none; }
+.mv.mv-only-dkov .mv-cmp { min-width: 0; }
+.mv-count { font-size: var(--cds-font-size-caption); color: var(--color-fg-muted); }
+details.mv-method summary { cursor: pointer; font-weight: var(--cds-font-weight-medium); }
+details.mv-method ul { margin: var(--cds-gap-sm) 0 0; padding-left: 1.2em; display: grid; gap: 6px; max-width: 85ch; }
+</style>
+
+<div class="mv">
+  <header class="mv-head" id="intro">
+    <h1>Metroidvania Map Sizes</h1>
+    <p>Hollow Knight, Silksong, Nine Sols, Ori and the Will of the Wisps and Celeste, measured from their installed game files, next to Dragon King of Viet measured from its Unity project. Each level's size is the bounding box of its solid collision geometry (walls, floors, platforms) with stray far-off objects removed. Every size is normalized to the game's own visible screen (one screen = 1 × 1 at 16:9), so levels can be compared across games whatever units each engine uses. Player heights and raw units are given alongside.</p>
+    <p class="mv-note">A blank cell means the game's files do not hold that value. Ori's gameplay camera distance is set at runtime by its own scripts, so Ori has no screen-based figures. Nine Sols does not store a map that places its zones, and Celeste's chapters are separate maps, so neither has a single stitched world.</p>
+  </header>
+
+  <div class="mv-tabs" role="tablist" aria-label="View">
+    <button type="button" class="mv-tab" role="tab" id="tab-all" aria-selected="true">All six games</button>
+    <button type="button" class="mv-tab" role="tab" id="tab-dkov" aria-selected="false">Dragon King of Viet</button>
+  </div>
+  <p class="mv-note" id="dkov-note" hidden>Dragon King of Viet is measured from the project's source scenes and prefabs (Assets/_Src/Scenes/Levels), not from a build, so it reflects the current state of the project. Counted rooms are the 23 scenes connected by LevelLinkTable. Screen figures use the default Cinemachine framing; rooms with their own camera areas may show more or less at once.</p>
+
+  <section class="mv-section" id="compare">
+    <h2>Side by side</h2>
+    <div class="mv-wrap">
+      <table class="mv-cmp">
+        <thead><tr><th scope="col">Stat</th><th scope="col" class="g-hk">Hollow Knight</th><th scope="col" class="g-silksong">Silksong</th><th scope="col" class="g-ninesols">Nine Sols</th><th scope="col" class="g-ori">Ori and the Will of the Wisps</th><th scope="col" class="g-celeste">Celeste</th><th scope="col" class="g-dkov">Dragon King of Viet</th></tr></thead>
+        <tbody>
+<tr class="mv-grp"><th colspan="7" scope="colgroup">Technology</th></tr>
+<tr><th scope="row">Engine</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="engine" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="engine" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="engine" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="engine" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="engine" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="engine" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Scripting backend</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="scripting" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="scripting" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="scripting" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="scripting" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="scripting" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="scripting" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">How levels are stored</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="level_storage" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="level_storage" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="level_storage" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="level_storage" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="level_storage" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="level_storage" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Collision</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="collision" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="collision" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="collision" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="collision" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="collision" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="collision" data-where="game_id=dkov">—</span></td></tr>
+<tr class="mv-grp"><th colspan="7" scope="colgroup">The screen: the unit every size below is normalized to</th></tr>
+<tr><th scope="row">Gameplay camera</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="camera_desc" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="camera_desc" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="camera_desc" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="camera_desc" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="camera_desc" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="camera_desc" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">One screen at 16:9, w × h (units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_w" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_h" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_w" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_h" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_w" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_h" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_w" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_h" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_w" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_h" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_w" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="view_h" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">One screen (square units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="screen_area_units" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="screen_area_units" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="screen_area_units" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="screen_area_units" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="screen_area_units" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="screen_area_units" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">1 normalized unit, in game units (screen = 16 × 9 normalized units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n2" data-source="totals" data-field="norm_unit_size" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n2" data-source="totals" data-field="norm_unit_size" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n2" data-source="totals" data-field="norm_unit_size" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n2" data-source="totals" data-field="norm_unit_size" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n2" data-source="totals" data-field="norm_unit_size" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n2" data-source="totals" data-field="norm_unit_size" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Player collider</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="player_name" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="player_name" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="player_name" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="player_name" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="player_name" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="player_name" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Player size, w × h (units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_w" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_h" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_w" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_h" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_w" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_h" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_w" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_h" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_w" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_h" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_w" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="player_h" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Player height as % of screen height</th><td class="g-hk"><span data-draw="cmp" data-fmt="pct" data-source="totals" data-field="player_screen_pct" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="pct" data-source="totals" data-field="player_screen_pct" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="pct" data-source="totals" data-field="player_screen_pct" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="pct" data-source="totals" data-field="player_screen_pct" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="pct" data-source="totals" data-field="player_screen_pct" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="pct" data-source="totals" data-field="player_screen_pct" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Screen height in player heights</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="screen_in_player_h" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="screen_in_player_h" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="screen_in_player_h" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="screen_in_player_h" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="screen_in_player_h" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="screen_in_player_h" data-where="game_id=dkov">—</span></td></tr>
+<tr class="mv-grp"><th colspan="7" scope="colgroup">Levels, in screens</th></tr>
+<tr><th scope="row">Scenes in the build</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="scenes_in_build" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="scenes_in_build" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="scenes_in_build" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="scenes_in_build" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="scenes_in_build" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="scenes_in_build" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Levels counted (on the map / connected)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="levels_counted" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="levels_counted" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="levels_counted" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="levels_counted" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="levels_counted" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="levels_counted" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Median level, w × h (screens)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w_screens" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w_screens" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w_screens" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w_screens" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w_screens" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w_screens" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Median level area (screens)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_area_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_area_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_area_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_area_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_area_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_area_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Largest level</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="largest_level" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="largest_level" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="largest_level" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="largest_level" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="largest_level" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="largest_level" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Largest level, w × h (screens)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_w_screens" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_h_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_w_screens" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_h_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_w_screens" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_h_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_w_screens" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_h_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_w_screens" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_h_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_w_screens" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_h_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Largest level area (screens)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_area_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_area_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_area_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_area_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_area_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="largest_area_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Median level, w × h (units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_w" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="median_level_h" data-where="game_id=dkov">—</span></td></tr>
+<tr class="mv-grp"><th colspan="7" scope="colgroup">Total level area (sum of counted levels)</th></tr>
+<tr><th scope="row">Screens</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Normalized square units (screen = 16 × 9)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_norm" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_norm" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_norm" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_norm" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_norm" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_norm" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Square player heights</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_ph2" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_ph2" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_ph2" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_ph2" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_ph2" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area_ph2" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Square units</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="sum_area" data-where="game_id=dkov">—</span></td></tr>
+<tr class="mv-grp"><th colspan="7" scope="colgroup">Stitched world</th></tr>
+<tr><th scope="row">Stitched from game data</th><td class="mv-txt g-hk"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="stitched" data-where="game_id=hk">—</span></td><td class="mv-txt g-silksong"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="stitched" data-where="game_id=silksong">—</span></td><td class="mv-txt g-ninesols"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="stitched" data-where="game_id=ninesols">—</span></td><td class="mv-txt g-ori"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="stitched" data-where="game_id=ori">—</span></td><td class="mv-txt g-celeste"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="stitched" data-where="game_id=celeste">—</span></td><td class="mv-txt g-dkov"><span data-draw="cmp" data-fmt="text" data-source="totals" data-field="stitched" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">World bounding box, w × h (screens)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_screens" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_screens" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_screens" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_screens" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_screens" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_screens" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Area covered by levels (screens)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_screens" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_screens" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_screens" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_screens" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_screens" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_screens" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">World bounding box, w × h (normalized units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_norm" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_norm" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_norm" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_norm" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_norm" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_norm" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_norm" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_norm" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_norm" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_norm" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_norm" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_norm" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Area covered (normalized square units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_norm" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_norm" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_norm" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_norm" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_norm" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_norm" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">World bounding box, w × h (player heights)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_ph" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_ph" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_ph" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_ph" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_ph" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_ph" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_ph" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_ph" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_ph" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_ph" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w_ph" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h_ph" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Area covered (square player heights)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_ph2" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_ph2" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_ph2" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_ph2" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_ph2" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area_ph2" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">World bounding box, w × h (units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w" data-where="game_id=hk">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w" data-where="game_id=silksong">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w" data-where="game_id=ninesols">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w" data-where="game_id=ori">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w" data-where="game_id=celeste">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_w" data-where="game_id=dkov">—</span><span class="mv-x"> × </span><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="world_h" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Area covered (square units)</th><td class="g-hk"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="int" data-source="totals" data-field="union_area" data-where="game_id=dkov">—</span></td></tr>
+<tr class="mv-grp"><th colspan="7" scope="colgroup">Files</th></tr>
+<tr><th scope="row">Scene files, all scenes (MB)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_all" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_all" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_all" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_all" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_all" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_all" data-where="game_id=dkov">—</span></td></tr>
+<tr><th scope="row">Scene files, counted levels (MB)</th><td class="g-hk"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_counted" data-where="game_id=hk">—</span></td><td class="g-silksong"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_counted" data-where="game_id=silksong">—</span></td><td class="g-ninesols"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_counted" data-where="game_id=ninesols">—</span></td><td class="g-ori"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_counted" data-where="game_id=ori">—</span></td><td class="g-celeste"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_counted" data-where="game_id=celeste">—</span></td><td class="g-dkov"><span data-draw="cmp" data-fmt="n1" data-source="totals" data-field="disk_mb_counted" data-where="game_id=dkov">—</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="mv-section" id="layers-section">
+    <h2>Layers</h2>
+    <p class="mv-note">These switches apply to the whole-game map and to every level view. The layouts are drawn from the collision data itself, so they stay sharp at any zoom.</p>
+    <div class="mv-layers" id="layers" role="group" aria-label="Layers to show">
+      <label><input type="checkbox" data-layer="terrain" checked><span class="mv-sw" style="background:#cdd2dc"></span> Terrain</label>
+      <label><input type="checkbox" data-layer="edges" checked><span class="mv-sw" style="background:#78c8ff"></span> Edge and one-way colliders</label>
+      <label><input type="checkbox" data-layer="boxes" checked><span class="mv-sw" style="background:#e6be78"></span> Solid boxes</label>
+      <label><input type="checkbox" data-layer="circles" checked><span class="mv-sw" style="background:#aae696"></span> Solid circles and capsules</label>
+      <label><input type="checkbox" data-layer="triggers"><span class="mv-sw" style="background:#d2645f"></span> Triggers</label>
+      <label><input type="checkbox" data-layer="art"><span class="mv-sw" style="background:#6b6b93"></span> Art mesh bounds (Ori)</label>
+      <label><input type="checkbox" data-layer="bounds" checked><span class="mv-sw" style="background:#5b6b8f"></span> Measured level bounds</label>
+      <label><input type="checkbox" data-layer="grid" checked><span class="mv-sw" style="background:#2b303b"></span> Grid</label>
+      <label><input type="checkbox" data-layer="scale" checked><span class="mv-sw" style="background:#ffd166"></span> Player and screen size</label>
+    </div>
+  </section>
+
+  <section class="mv-section" id="world">
+    <h2>Whole-game layout</h2>
+    <div class="mv-controls">
+      <select class="dash-select" id="world-game" aria-label="Game for whole-game layout">
+        <option value="hk">Hollow Knight</option>
+        <option value="silksong">Hollow Knight: Silksong</option>
+        <option value="ninesols">Nine Sols</option>
+        <option value="ori">Ori and the Will of the Wisps</option>
+        <option value="celeste">Celeste</option>
+        <option value="dkov">Dragon King of Viet</option>
+      </select>
+      <button type="button" class="mv-btn" id="world-fit">Fit to view</button>
+    </div>
+    <p class="mv-note" id="world-note-stitched">Hollow Knight and Silksong rooms are placed where the game's own map puts them, scaled from map units to room units. Ori's levels already share one world space.</p>
+    <p class="mv-note" id="world-note-celeste" hidden>Celeste rooms are placed by their own pixel coordinates inside each chapter file. Chapters are separate maps, so the A-side chapters are laid out side by side at one scale. Far-off rooms that are not connected to a chapter's main layout are left out of this view.</p>
+    <p class="mv-note" id="world-note-dkov" hidden>Dragon King of Viet's link table records which rooms connect but not where they sit, so the 23 connected rooms are laid out side by side at one scale, one row per area (BambooForest, CatVillage, CentralCity, MountainCave, RatCave, SmugglePath and so on). It is not an in-game map.</p>
+    <p class="mv-note" id="world-note-ns" hidden>Nine Sols zones do not share coordinates and the game files hold no map that places them, so every counted zone is laid out side by side at one scale, one row per area (A0 to A11, AG). It is not the in-game arrangement.</p>
+    <div class="mv-stage mv-world" data-draw="world" data-source="totals levels"></div>
+  </section>
+
+  <section class="mv-section" id="levels">
+    <h2>Every level</h2>
+    <div class="mv-controls">
+      <select class="dash-select" id="lv-game" aria-label="Game for level table">
+        <option value="">All games</option>
+        <option value="hk">Hollow Knight</option>
+        <option value="silksong">Hollow Knight: Silksong</option>
+        <option value="ninesols">Nine Sols</option>
+        <option value="ori">Ori and the Will of the Wisps</option>
+        <option value="celeste">Celeste</option>
+        <option value="dkov">Dragon King of Viet</option>
+      </select>
+      <input type="search" id="lv-search" placeholder="Filter by scene name" aria-label="Filter by scene name">
+      <label><input type="checkbox" id="lv-counted" checked> Counted levels only</label>
+      <span class="mv-count" data-draw="lv-count"></span>
+    </div>
+    <p class="mv-note">Sizes are normalized to each game's own visible screen (one screen = 1 × 1), so a level that is 3 × 2 screens wide and tall looks the same size in any of these games. Normalized units rescale each game so its screen is 16 × 9 units (1 normalized unit = 1/9 of the screen height), which keeps square-unit figures comparable across games. Raw units follow for reference. Ori has no screen figures because its camera distance is not stored in the files. Select a column heading to sort.</p>
+    <div class="mv-tablewrap">
+      <table class="mv-table" data-source="levels" data-row-key="key">
+        <thead>
+          <tr>
+            <th data-field="game" data-sort="game" tabindex="0">Game</th>
+            <th data-field="scene" data-sort="scene" tabindex="0">Scene</th>
+            <th data-field="category" data-sort="category" tabindex="0">Category</th>
+            <th data-field="width_screens" data-sort="width_screens" tabindex="0">W (screens)</th>
+            <th data-field="height_screens" data-sort="height_screens" tabindex="0">H (screens)</th>
+            <th data-field="area_screens" data-sort="area_screens" tabindex="0">Area (screens)</th>
+            <th data-field="width_ph" data-sort="width_ph" tabindex="0">W (player h)</th>
+            <th data-field="height_ph" data-sort="height_ph" tabindex="0">H (player h)</th>
+            <th data-field="width_norm" data-sort="width_norm" tabindex="0">W (norm. units)</th>
+            <th data-field="height_norm" data-sort="height_norm" tabindex="0">H (norm. units)</th>
+            <th data-field="area_norm" data-sort="area_norm" tabindex="0">Area (norm. sq units)</th>
+            <th data-field="width" data-sort="width" tabindex="0">W (units)</th>
+            <th data-field="height" data-sort="height" tabindex="0">H (units)</th>
+            <th data-field="area" data-sort="area" tabindex="0">Area (sq units)</th>
+            <th data-field="disk_mb" data-sort="disk_mb" tabindex="0">Disk (MB)</th>
+            <th class="mv-nosort">Preview</th>
+          </tr>
+        </thead>
+        <tbody data-draw="lv-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="mv-modal" id="preview" hidden>
+    <div class="mv-backdrop" id="preview-backdrop"></div>
+    <div class="mv-dialog" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+      <div class="mv-dlg-head">
+        <div>
+          <h3 id="preview-title" data-draw="pv-title">—</h3>
+          <div class="mv-dlg-meta" data-draw="pv-meta"></div>
+        </div>
+        <div class="mv-controls">
+          <button type="button" class="mv-btn" id="preview-fit">Fit to view</button>
+          <button type="button" class="mv-btn" id="preview-close" aria-label="Close preview">✕ Close</button>
+        </div>
+      </div>
+      <div class="mv-stage mv-level" data-draw="pv-svg" data-source="levels"></div>
+      <p class="mv-note">Ctrl/⌘ + drag (or just drag) to pan, Ctrl/⌘ + scroll or pinch to zoom. With the grid on, each grid cell is one screen of this game (where the camera is known). The layer switches above the whole-game map apply here too.</p>
+    </div>
+  </div>
+
+  <details class="mv-method" id="method">
+    <summary>How the numbers were measured</summary>
+    <ul>
+      <li>Scenes: Hollow Knight's 501 built-in scenes, Silksong's 590 Addressables scene bundles, Nine Sols' 117 scenes inside data.unity3d and Ori's 308 built-in scenes, named from each game's build settings.</li>
+      <li>Every Transform was composed into world space. Solid (non-trigger) 2D colliders were collected (Box, Polygon, Edge, Circle, Composite and tilemap colliders), plus Ori's 3D Mesh, Box, Capsule and Sphere colliders. Ori's terrain meshes are extruded outlines with no front faces, so they are drawn as the outline surfaces the player collides with.</li>
+      <li>A level's extent is the bounding box of the largest connected cluster of solid geometry. This drops object pools, origin leftovers and far-off staging props. Area is width × height of that box, so it includes empty space inside a room.</li>
+      <li>Counted levels: rooms that appear on the in-game map (Hollow Knight, Silksong); zones that are not menus, endings, VR challenge rooms or reload variants (Nine Sols); chunks inside the main world, not prologue, epilogue or cutscene staging areas (Ori); A-side rooms including the Prologue, Epilogue and Farewell (Celeste).</li>
+      <li>Player size is the player's body collider. Screen size comes from the gameplay camera: visible height = 2 × distance × tan(FOV / 2), width at 16:9. Celeste's 320 × 180 view and Madeline's 8 × 11 hitbox are read from Celeste.exe.</li>
+      <li>Stitched world: Hollow Knight and Silksong rooms are centred on their map sprite, with map units converted to room units by the median room-to-sprite size ratio (45.4 and 67.05). Ori uses its own world coordinates.</li>
+      <li>Dragon King of Viet: every scene under Assets/_Src/Scenes/Levels was read as Unity text (YAML), with each prefab instance's position overrides and nested prefabs resolved. Collision comes from each room's Colliders prefab: CompositeCollider2D outlines (merged tilemaps) plus box and polygon colliders. The player is Player/BodyAndHurbox/Body, a 1 × 5 capsule. The camera is V_Cam_Main in CameraStack.prefab (10° FOV, 150 units away). Disk size here is the source scene plus the prefab files it uses, so it is not comparable to the built games' sizes.</li>
+      <li>Disk size is the scene file itself (plus its .resS for Hollow Knight and Ori). Celeste's map files hold whole chapters, so its rooms have no disk figure.</li>
+    </ul>
+  </details>
+</div>
+
+<script>
+(function () {
+  const fmtInt = d3.format(',.0f'), fmt1 = d3.format(',.1f'), fmt2 = d3.format(',.2f');
+  const num = (v) => v !== '' && v != null && isFinite(+v);
+  const fmtVal = (f, v) => {
+    if (v === '' || v == null) return '';
+    if (f === 'text' || !num(v)) return String(v);
+    if (f === 'int') return fmtInt(+v);
+    if (f === 'pct') return fmt1(+v) + '%';
+    if (f === 'n2') return fmt2(+v);
+    return (+v % 1 === 0) ? fmtInt(+v) : fmt1(+v);
+  };
+  dash.draw('cmp', (el) => {
+    const t = dash.data('totals');
+    if (t.status !== 'ok') { el.textContent = '—'; return; }
+    const gid = (el.getAttribute('data-where') || '').split('=')[1];
+    const r = t.data.find((x) => x.game_id === gid);
+    el.textContent = fmtVal(el.getAttribute('data-fmt'), r ? r[el.getAttribute('data-field')] : '');
+    const td = el.closest('td');
+    if (td) { const vals = [...td.querySelectorAll('[data-draw="cmp"]')].map((s) => s.textContent.trim()); td.classList.toggle('mv-blank', vals.every((v) => v === '' || v === '—')); }
+  });
+
+  // ---------- geometry ----------
+  // record: [layer, kind, ...]  kind 0 polyline, 1 closed polygon, 3 multi-ring polygon [rings]
+  const LAYER_OF = {0: 'terrain', 6: 'terrain', 7: 'terrain', 1: 'edges', 2: 'boxes', 3: 'circles', 4: 'triggers', 5: 'art'};
+  const STYLE = {
+    terrain: {fill: '#cdd2dc', stroke: '#cdd2dc'},
+    edges: {fill: 'none', stroke: '#78c8ff'},
+    boxes: {fill: 'rgba(230,190,120,0.55)', stroke: '#e6be78'},
+    circles: {fill: 'rgba(170,230,150,0.55)', stroke: '#aae696'},
+    triggers: {fill: 'none', stroke: '#d2645f'},
+    art: {fill: 'none', stroke: '#6b6b93'},
+  };
+  const DRAW_ORDER = ['art', 'triggers', 'terrain', 'boxes', 'circles', 'edges'];
+  const layerOn = {};
+  const readLayers = () => document.querySelectorAll('#layers input[data-layer]').forEach((c) => { layerOn[c.getAttribute('data-layer')] = c.checked; });
+  readLayers();
+
+  const ringD = (a, dx, dy, close) => {
+    let s = 'M' + (a[0] + dx) + ' ' + (-(a[1] + dy));
+    for (let i = 2; i < a.length; i += 2) s += 'L' + (a[i] + dx) + ' ' + (-(a[i + 1] + dy));
+    return close ? s + 'Z' : s;
+  };
+  // returns {layer: {fills:[d], evenodd:[d], strokes:[d]}} in SVG space (y down = -world y)
+  function buildPaths(rec, dx, dy) {
+    const out = {};
+    for (const sh of rec.s) {
+      const L = LAYER_OF[sh[0]] || 'terrain', kind = sh[1];
+      const o = out[L] || (out[L] = {fills: [], evenodd: [], strokes: []});
+      const strokeOnly = STYLE[L].fill === 'none' || sh[0] === 7;
+      if (kind === 3) { const d = sh[2].map((r) => ringD(r, dx, dy, true)).join(''); (strokeOnly ? o.strokes : o.evenodd).push(d); continue; }
+      const flat = sh.slice(2);
+      if (flat.length < 4) continue;
+      const d = ringD(flat, dx, dy, kind === 1);
+      if (kind === 1 && !strokeOnly) o.fills.push(d); else o.strokes.push(d);
+    }
+    return out;
+  }
+  function chunkFor(id) {
+    const d = dash.data(id);
+    if (d.status !== 'ok') return {status: d.status, data: null};
+    let data = d.data;
+    if (Array.isArray(data) && data.length === 1 && typeof data[0] === 'object' && !Array.isArray(data[0])) data = data[0];
+    return {status: 'ok', data};
+  }
+  const niceStep = (span, target) => {
+    const raw = span / target, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (const m of [1, 2, 5, 10]) if (raw <= m * p) return m * p;
+    return 10 * p;
+  };
+  const gameInfo = (gid) => { const t = dash.data('totals'); return t.status === 'ok' ? t.data.find((x) => x.game_id === gid) : null; };
+
+  // ---------- layer switches ----------
+  document.querySelectorAll('#layers input[data-layer]').forEach((c) => c.addEventListener('change', () => {
+    readLayers();
+    document.querySelectorAll('.mv-level svg [data-layer]').forEach((g) => { g.style.display = layerOn[g.getAttribute('data-layer')] ? '' : 'none'; });
+    dash.draw('world');
+  }));
+
+  // ---------- level view (SVG) ----------
+  let openKey = null, lastBtn = null;
+  const modalRoot = () => document.querySelector('#preview');
+  function openPreview(key, btn) {
+    openKey = key; lastBtn = btn || null;
+    const m = modalRoot(); if (!m) return;
+    const inner = document.documentElement.scrollHeight > window.innerHeight + 40;
+    m.classList.toggle('mv-fixed', inner);
+    const host = m.parentElement.getBoundingClientRect();
+    const ref = btn ? btn.getBoundingClientRect().top : (document.querySelector('#world') || m).getBoundingClientRect().top;
+    const anchorY = Math.max(16, ref - host.top - 160);
+    m.querySelectorAll('.mv-dialog').forEach((d) => { d.style.top = inner ? '' : anchorY + 'px'; });
+    m.hidden = false;
+    dash.draw('pv-title'); dash.draw('pv-meta'); dash.draw('pv-svg');
+    const c = m.querySelector('#preview-close'); if (c) c.focus();
+  }
+  function closePreview() {
+    const m = modalRoot(); if (m) m.hidden = true;
+    openKey = null; if (lastBtn) lastBtn.focus();
+  }
+  document.querySelectorAll('#preview-close, #preview-backdrop').forEach((e) => e.addEventListener('click', closePreview));
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && openKey) closePreview(); });
+  const openRow = () => { const d = dash.data('levels'); return d.status === 'ok' && openKey ? d.data.find((r) => r.key === openKey) : null; };
+  dash.draw('pv-title', (el) => { const r = openRow(); el.textContent = r ? r.scene : '—'; });
+  dash.draw('pv-meta', (el) => {
+    const r = openRow();
+    if (!r) { el.textContent = ''; return; }
+    let t = `${r.game} · ${r.category}`;
+    if (num(r.width_screens)) t += ` · ${fmt2(+r.width_screens)} × ${fmt2(+r.height_screens)} screens (${fmt2(+r.area_screens)} screen areas)`;
+    if (num(r.width_ph)) t += ` · ${fmt1(+r.width_ph)} × ${fmt1(+r.height_ph)} player heights`;
+    t += ` · ${fmt1(+r.width)} × ${fmt1(+r.height)} units`;
+    el.textContent = t;
+  });
+  const SVGNS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs, parent) => { const e = document.createElementNS(SVGNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+  // Map navigation: plain scrolling scrolls the page. Drag (Ctrl/⌘ held or not) to pan,
+  // Ctrl/⌘ + scroll or a trackpad pinch (which arrives as ctrl + wheel) to zoom.
+  // On a Mac, Ctrl + mouse down is a right click, so its context menu is suppressed on the maps.
+  const panMod = (e) => e.ctrlKey || e.metaKey;
+  const wheelRate = (e) => (e.deltaMode === 1 ? 0.05 : Math.abs(e.deltaY) < 20 ? 0.01 : 0.0015);
+  dash.draw('pv-svg', {
+    mount(el) {
+      const st = {key: null, vb: null, home: null};
+      const setVB = () => { const s = el.querySelector('svg'); if (s && st.vb) s.setAttribute('viewBox', st.vb.join(' ')); };
+      el.addEventListener('wheel', (e) => {
+        if (!st.vb || !panMod(e)) return; e.preventDefault();
+        const r = el.getBoundingClientRect(), k = Math.exp(e.deltaY * wheelRate(e));
+        const [x, y, w, h] = st.vb, sc = Math.max(w / r.width, h / r.height);
+        const ox = x + (w - r.width * sc) / 2, oy = y + (h - r.height * sc) / 2;
+        const px = ox + (e.clientX - r.left) * sc, py = oy + (e.clientY - r.top) * sc;
+        st.vb = [px - (px - x) * k, py - (py - y) * k, w * k, h * k]; setVB();
+      }, {passive: false});
+      let drag = null;
+      el.addEventListener('pointerdown', (e) => { if (!st.vb) return; drag = {x: e.clientX, y: e.clientY, vb: st.vb.slice()}; el.setPointerCapture(e.pointerId); el.classList.add('mv-drag'); });
+      el.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const r = el.getBoundingClientRect(), [x, y, w, h] = drag.vb, sc = Math.max(w / r.width, h / r.height);
+        st.vb = [x - (e.clientX - drag.x) * sc, y - (e.clientY - drag.y) * sc, w, h]; setVB();
+      });
+      el.addEventListener('contextmenu', (e) => { if (e.ctrlKey) e.preventDefault(); });
+      const end = () => { drag = null; el.classList.remove('mv-drag'); };
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+      document.querySelectorAll('#preview-fit').forEach((b) => b.addEventListener('click', () => { if (st.home) { st.vb = st.home.slice(); setVB(); } }));
+      return st;
+    },
+    update(el, st) {
+      const r = openRow();
+      if (!r) { el.replaceChildren(); st.key = null; return; }
+      if (!r.geo) { el.replaceChildren(); const m = document.createElement('div'); m.className = 'mv-msg'; m.textContent = 'This scene has no solid geometry to draw.'; el.appendChild(m); return; }
+      const ch = chunkFor(r.geo);
+      if (ch.status !== 'ok') {
+        el.replaceChildren(); const m = document.createElement('div'); m.className = 'mv-msg';
+        m.textContent = ch.status === 'error' ? 'The level geometry failed to load.' : 'Loading level geometry…'; el.appendChild(m); return;
+      }
+      if (st.key === r.key && el.querySelector('svg')) return;
+      const rec = ch.data[r.scene];
+      el.replaceChildren();
+      if (!rec) { const m = document.createElement('div'); m.className = 'mv-msg'; m.textContent = 'No geometry found for this scene.'; el.appendChild(m); return; }
+      st.key = r.key;
+      const [bx0, by0, bx1, by1] = rec.b, bw = bx1 - bx0, bh = by1 - by0, pad = 0.05 * Math.max(bw, bh);
+      st.home = [bx0 - pad, -by1 - pad, bw + 2 * pad, bh + 2 * pad]; st.vb = st.home.slice();
+      const svg = mk('svg', {viewBox: st.vb.join(' '), preserveAspectRatio: 'xMidYMid meet', role: 'img', 'aria-label': 'Collision layout of ' + r.scene}, el);
+      // grid
+      const gi0 = gameInfo(r.game_id);
+      const scr = gi0 && num(gi0.view_w) ? [+gi0.view_w, +gi0.view_h] : null;
+      const stepX = scr ? scr[0] : niceStep(Math.max(bw, bh), 12), stepY = scr ? scr[1] : stepX;
+      const gGrid = mk('g', {'data-layer': 'grid', stroke: scr ? '#34405a' : '#2b303b', 'vector-effect': 'non-scaling-stroke'}, svg);
+      let gd = '';
+      const gx0 = scr ? bx0 : Math.floor((bx0 - pad) / stepX) * stepX, gy0 = scr ? by0 : Math.floor((by0 - pad) / stepY) * stepY;
+      for (let x = gx0; x <= bx1 + pad; x += stepX) gd += `M${x} ${-by1 - pad}V${-by0 + pad}`;
+      for (let y = gy0; y <= by1 + pad; y += stepY) gd += `M${bx0 - pad} ${-y}H${bx1 + pad}`;
+      mk('path', {d: gd, fill: 'none', 'vector-effect': 'non-scaling-stroke', 'stroke-width': 1}, gGrid);
+      // shapes
+      const P = buildPaths(rec, 0, 0);
+      for (const L of DRAW_ORDER) {
+        const o = P[L]; if (!o) continue;
+        const g = mk('g', {'data-layer': L}, svg);
+        const S = STYLE[L];
+        o.fills.forEach((d) => mk('path', {d, fill: S.fill, stroke: S.stroke, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke'}, g));
+        o.evenodd.forEach((d) => mk('path', {d, fill: S.fill, 'fill-rule': 'evenodd', stroke: S.stroke, 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke'}, g));
+        if (o.strokes.length) mk('path', {d: o.strokes.join(''), fill: 'none', stroke: S.stroke, 'stroke-width': L === 'edges' || L === 'terrain' ? 2 : 1, 'vector-effect': 'non-scaling-stroke'}, g);
+      }
+      // measured bounds
+      const gB = mk('g', {'data-layer': 'bounds'}, svg);
+      mk('rect', {x: bx0, y: -by1, width: bw, height: bh, fill: 'none', stroke: '#5b6b8f', 'stroke-dasharray': '6 4', 'vector-effect': 'non-scaling-stroke'}, gB);
+      // player and screen size markers (top-left inside bounds)
+      const gi = gameInfo(r.game_id), gS = mk('g', {'data-layer': 'scale'}, svg);
+      if (gi && num(gi.player_h)) {
+        const ph = +gi.player_h, pw = +gi.player_w || ph / 2;
+        const sx = bx0 + 0.02 * bw, sy = -by1 + 0.02 * bh;
+        if (num(gi.view_h)) {
+          mk('rect', {x: sx, y: sy, width: +gi.view_w, height: +gi.view_h, fill: 'rgba(126,224,195,0.06)', stroke: '#7ee0c3', 'stroke-dasharray': '4 3', 'vector-effect': 'non-scaling-stroke'}, gS);
+          const lt = mk('text', {x: sx + 4 * ph / 10, y: sy + ph, fill: '#7ee0c3', 'font-size': ph * 0.9}, gS); lt.textContent = 'one screen';
+          mk('rect', {x: sx + +gi.view_w / 2 - pw / 2, y: sy + +gi.view_h / 2 - ph / 2, width: pw, height: ph, fill: '#ffd166'}, gS);
+        } else {
+          mk('rect', {x: sx, y: sy, width: pw, height: ph, fill: '#ffd166'}, gS);
+          const lt = mk('text', {x: sx + pw * 1.5, y: sy + ph, fill: '#ffd166', 'font-size': ph * 0.9}, gS); lt.textContent = 'player';
+        }
+      }
+      svg.querySelectorAll('[data-layer]').forEach((g) => { g.style.display = layerOn[g.getAttribute('data-layer')] ? '' : 'none'; });
+    },
+  });
+
+  // ---------- whole-game map (canvas) ----------
+  let worldGame = 'hk';
+  document.querySelectorAll('#world-game').forEach((s) => s.addEventListener('change', () => { worldGame = s.value; dash.draw('world'); }));
+  dash.draw('world', {
+    mount(el) {
+      const st = {game: null, rooms: null, cam: null, home: null, labels: []};
+      const canvas = document.createElement('canvas'); el.appendChild(canvas);
+      const msg = document.createElement('div'); msg.className = 'mv-msg'; el.appendChild(msg);
+      const hint = document.createElement('div'); hint.className = 'mv-hint'; hint.textContent = 'Ctrl/⌘ + drag (or just drag) to pan · Ctrl/⌘ + scroll or pinch to zoom · click a room to open it'; el.appendChild(hint);
+      const tip = document.createElement('div'); tip.className = 'mv-tip'; tip.hidden = true; el.appendChild(tip);
+      st.canvas = canvas; st.msg = msg; st.tip = tip;
+      st.paint = () => paintWorld(el, st);
+      const toWorld = (cx, cy) => { const c = st.cam; return [(cx - c.w / 2) / c.z + c.x, -((cy - c.h / 2) / c.z) + c.y]; };
+      el.addEventListener('wheel', (e) => {
+        if (!st.cam || !panMod(e)) return; e.preventDefault();
+        const r = el.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+        const [wx, wy] = toWorld(mx, my), k = Math.exp(-e.deltaY * wheelRate(e));
+        st.cam.z *= k; st.cam.x = wx - (mx - st.cam.w / 2) / st.cam.z; st.cam.y = wy + (my - st.cam.h / 2) / st.cam.z;
+        st.paint();
+      }, {passive: false});
+      let drag = null, moved = false;
+      el.addEventListener('pointerdown', (e) => { if (!st.cam) return; drag = {x: e.clientX, y: e.clientY, cx: st.cam.x, cy: st.cam.y}; moved = false; el.setPointerCapture(e.pointerId); el.classList.add('mv-drag'); });
+      el.addEventListener('pointermove', (e) => {
+        const r = el.getBoundingClientRect();
+        if (drag) {
+          if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) > 3) moved = true;
+          st.cam.x = drag.cx - (e.clientX - drag.x) / st.cam.z; st.cam.y = drag.cy + (e.clientY - drag.y) / st.cam.z; st.paint(); tip.hidden = true; return;
+        }
+        if (!st.rooms || !st.cam) return;
+        const [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
+        const hit = pick(st, wx, wy);
+        if (hit) { tip.hidden = false; tip.textContent = hit.scene + ' · ' + fmt1(hit.w) + ' × ' + fmt1(hit.h); tip.style.left = Math.min(e.clientX - r.left + 12, r.width - tip.offsetWidth - 4) + 'px'; tip.style.top = (e.clientY - r.top + 14) + 'px'; }
+        else tip.hidden = true;
+      });
+      el.addEventListener('pointerleave', () => { tip.hidden = true; });
+      el.addEventListener('contextmenu', (e) => { if (e.ctrlKey) e.preventDefault(); });
+      const end = (e) => {
+        if (drag && !moved && st.rooms) {
+          const r = el.getBoundingClientRect(), [wx, wy] = toWorld(e.clientX - r.left, e.clientY - r.top);
+          const hit = pick(st, wx, wy); if (hit) openPreview(hit.key, null);
+        }
+        drag = null; el.classList.remove('mv-drag');
+      };
+      el.addEventListener('pointerup', end); el.addEventListener('pointercancel', () => { drag = null; el.classList.remove('mv-drag'); });
+      document.querySelectorAll('#world-fit').forEach((b) => b.addEventListener('click', () => { if (st.home) { st.cam = Object.assign({}, st.home, {w: st.cam.w, h: st.cam.h}); fitCam(st); st.paint(); } }));
+      return st;
+    },
+    update(el, st) {
+      document.querySelectorAll('#world-note-ns').forEach((n) => { n.hidden = worldGame !== 'ninesols'; });
+      document.querySelectorAll('#world-note-celeste').forEach((n) => { n.hidden = worldGame !== 'celeste'; });
+      document.querySelectorAll('#world-note-dkov').forEach((n) => { n.hidden = worldGame !== 'dkov'; });
+      document.querySelectorAll('#world-note-stitched').forEach((n) => { n.hidden = worldGame === 'ninesols' || worldGame === 'celeste' || worldGame === 'dkov'; });
+      const lv = dash.data('levels');
+      if (lv.status !== 'ok') { st.msg.textContent = lv.status === 'error' ? 'The level data failed to load.' : 'Loading…'; return; }
+      const rows = lv.data.filter((r) => r.game_id === worldGame && r.in_world === 'yes' && r.geo);
+      const ids = [...new Set(rows.map((r) => r.geo))];
+      const chunks = {}; let waiting = 0, failed = 0;
+      ids.forEach((id) => { const c = chunkFor(id); if (c.status === 'ok') chunks[id] = c.data; else if (c.status === 'error') failed++; else waiting++; });
+      if (failed) { st.msg.textContent = 'The map geometry failed to load.'; return; }
+      if (waiting) { st.msg.textContent = `Loading map geometry (${ids.length - waiting} of ${ids.length})…`; return; }
+      if (st.game !== worldGame) {
+        st.game = worldGame; st.rooms = [];
+        for (const r of rows) {
+          const rec = chunks[r.geo] && chunks[r.geo][r.scene]; if (!rec) continue;
+          const dx = +r.wdx || 0, dy = +r.wdy || 0, b = rec.b;
+          const P = buildPaths(rec, dx, dy), paths = {};
+          for (const L in P) paths[L] = {fill: P[L].fills.length ? new Path2D(P[L].fills.join('')) : null, eo: P[L].evenodd.length ? new Path2D(P[L].evenodd.join('')) : null, stroke: P[L].strokes.length ? new Path2D(P[L].strokes.join('')) : null};
+          st.rooms.push({key: r.key, scene: r.scene, w: +r.width, h: +r.height, x0: b[0] + dx, y0: b[1] + dy, x1: b[2] + dx, y1: b[3] + dy, paths});
+        }
+        const lab = chunkFor('world_labels');
+        st.labels = lab.status === 'ok' && lab.data && lab.data[worldGame] ? lab.data[worldGame].labels : [];
+        if (!st.rooms.length) { st.msg.textContent = 'No rooms to draw for this game.'; return; }
+        const x0 = d3.min(st.rooms, (r) => r.x0), x1 = d3.max(st.rooms, (r) => r.x1), y0 = d3.min(st.rooms, (r) => r.y0), y1 = d3.max(st.rooms, (r) => r.y1);
+        st.home = {x: (x0 + x1) / 2, y: (y0 + y1) / 2, spanX: x1 - x0, spanY: y1 - y0};
+        st.cam = {x: st.home.x, y: st.home.y, z: 1, w: 1, h: 1};
+        fitCam(st);
+      }
+      st.msg.textContent = '';
+      st.paint();
+    },
+  });
+  function fitCam(st) {
+    const r = st.canvas.parentElement.getBoundingClientRect();
+    st.cam.w = r.width; st.cam.h = r.height;
+    st.cam.x = st.home.x; st.cam.y = st.home.y;
+    st.cam.z = 0.95 * Math.min(r.width / st.home.spanX, r.height / st.home.spanY);
+  }
+  function pick(st, wx, wy) {
+    let best = null;
+    for (const r of st.rooms) if (wx >= r.x0 && wx <= r.x1 && wy >= r.y0 && wy <= r.y1 && (!best || (r.x1 - r.x0) * (r.y1 - r.y0) < (best.x1 - best.x0) * (best.y1 - best.y0))) best = r;
+    return best;
+  }
+  function paintWorld(el, st) {
+    const cv = st.canvas, rect = el.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    if (!st.cam) return;
+    st.cam.w = rect.width; st.cam.h = rect.height;
+    if (cv.width !== Math.round(rect.width * dpr) || cv.height !== Math.round(rect.height * dpr)) { cv.width = Math.round(rect.width * dpr); cv.height = Math.round(rect.height * dpr); }
+    const ctx = cv.getContext('2d'), c = st.cam;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#12141a'; ctx.fillRect(0, 0, cv.width, cv.height);
+    // world -> screen: sx = (x - c.x) * z + w/2 ; sy = (-(y) + c.y) * z + h/2  (paths are stored with y negated)
+    ctx.setTransform(dpr * c.z, 0, 0, dpr * c.z, dpr * (c.w / 2 - c.x * c.z), dpr * (c.h / 2 + c.y * c.z));
+    const vx0 = c.x - c.w / 2 / c.z, vx1 = c.x + c.w / 2 / c.z, vy0 = c.y - c.h / 2 / c.z, vy1 = c.y + c.h / 2 / c.z;
+    const px = 1 / c.z;
+    if (layerOn.grid) {
+      const gi = gameInfo(st.game);
+      let sx, sy;
+      if (gi && num(gi.view_w)) {
+        let m = 1; while (+gi.view_w * m * c.z < 40) m *= 2;
+        sx = +gi.view_w * m; sy = +gi.view_h * m; st.gridLabel = m === 1 ? 'grid: 1 screen' : `grid: ${m} × ${m} screens`;
+      } else { sx = sy = niceStep((vx1 - vx0), 14); st.gridLabel = `grid: ${sx} units`; }
+      ctx.beginPath();
+      for (let x = Math.floor(vx0 / sx) * sx; x <= vx1; x += sx) { ctx.moveTo(x, -vy1); ctx.lineTo(x, -vy0); }
+      for (let y = Math.floor(vy0 / sy) * sy; y <= vy1; y += sy) { ctx.moveTo(vx0, -y); ctx.lineTo(vx1, -y); }
+      ctx.strokeStyle = '#2b303b'; ctx.lineWidth = px; ctx.stroke();
+    }
+    const vis = st.rooms.filter((r) => r.x1 >= vx0 && r.x0 <= vx1 && r.y1 >= vy0 && r.y0 <= vy1);
+    if (layerOn.bounds) {
+      ctx.strokeStyle = '#3d4a66'; ctx.lineWidth = px;
+      vis.forEach((r) => ctx.strokeRect(r.x0, -r.y1, r.x1 - r.x0, r.y1 - r.y0));
+    }
+    for (const L of DRAW_ORDER) {
+      if (!layerOn[L]) continue;
+      const S = STYLE[L];
+      ctx.fillStyle = S.fill === 'none' ? 'transparent' : S.fill; ctx.strokeStyle = S.stroke; ctx.lineWidth = (L === 'terrain' || L === 'edges' ? 1.5 : 1) * px;
+      for (const r of vis) {
+        const p = r.paths[L]; if (!p) continue;
+        if (p.fill) { ctx.fill(p.fill); }
+        if (p.eo) { if (S.fill !== 'none') ctx.fill(p.eo, 'evenodd'); else ctx.stroke(p.eo); }
+        if (p.stroke) ctx.stroke(p.stroke);
+      }
+    }
+    if (layerOn.grid && st.gridLabel) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#9aa3b5'; ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right';
+      ctx.fillText(st.gridLabel, c.w - 10, 16); ctx.textAlign = 'start';
+    }
+    if (st.labels && st.labels.length) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#e8eaf0'; ctx.font = '12px system-ui, sans-serif';
+      st.labels.forEach(([t, x, y]) => { ctx.fillText(t, (x - c.x) * c.z + c.w / 2, (-y + c.y) * c.z + c.h / 2 - 6); });
+    }
+    if (layerOn.scale) {
+      const gi = gameInfo(st.game);
+      if (gi && num(gi.player_h)) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ph = +gi.player_h * c.z, pw = (+gi.player_w || +gi.player_h / 2) * c.z;
+        const ox = c.w - 16, oy = c.h - 16;
+        ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'right';
+        if (num(gi.view_h)) {
+          const vw = +gi.view_w * c.z, vh = +gi.view_h * c.z;
+          ctx.setLineDash([4, 3]); ctx.strokeStyle = '#7ee0c3'; ctx.strokeRect(ox - vw, oy - vh, vw, vh); ctx.setLineDash([]);
+          ctx.fillStyle = '#7ee0c3'; ctx.fillText('one screen', ox, oy - vh - 4);
+        }
+        ctx.fillStyle = '#ffd166'; ctx.fillRect(ox - Math.max(pw, 1), oy - Math.max(ph, 1), Math.max(pw, 1), Math.max(ph, 1));
+        ctx.textAlign = 'start';
+      }
+    }
+  }
+
+  // ---------- tabs ----------
+  const setTab = (dk) => {
+    document.querySelectorAll('.mv').forEach((m) => m.classList.toggle('mv-only-dkov', dk));
+    document.querySelectorAll('#tab-all').forEach((b) => b.setAttribute('aria-selected', dk ? 'false' : 'true'));
+    document.querySelectorAll('#tab-dkov').forEach((b) => b.setAttribute('aria-selected', dk ? 'true' : 'false'));
+    document.querySelectorAll('#dkov-note').forEach((n) => { n.hidden = !dk; });
+    document.querySelectorAll('#world-game').forEach((s) => { s.value = dk ? 'dkov' : 'hk'; });
+    document.querySelectorAll('#lv-game').forEach((s) => { s.value = dk ? 'dkov' : ''; });
+    worldGame = dk ? 'dkov' : 'hk';
+    dash.draw('world'); dash.draw('lv-body'); dash.draw('lv-count');
+  };
+  document.querySelectorAll('#tab-all').forEach((b) => b.addEventListener('click', () => setTab(false)));
+  document.querySelectorAll('#tab-dkov').forEach((b) => b.addEventListener('click', () => setTab(true)));
+
+  // ---------- level table ----------
+  let sortKey = 'area_screens', sortDir = -1;
+  const numeric = new Set(['width', 'height', 'area', 'width_ph', 'height_ph', 'width_screens', 'height_screens', 'area_screens', 'width_norm', 'height_norm', 'area_norm', 'disk_mb']);
+  const state = () => ({
+    game: (document.querySelector('#lv-game') || {}).value || '',
+    q: ((document.querySelector('#lv-search') || {}).value || '').toLowerCase(),
+    counted: !!(document.querySelector('#lv-counted') || {}).checked,
+  });
+  const redraw = () => { dash.draw('lv-body'); dash.draw('lv-count'); };
+  document.querySelectorAll('#lv-game, #lv-counted').forEach((e) => e.addEventListener('change', redraw));
+  document.querySelectorAll('#lv-search').forEach((e) => e.addEventListener('input', redraw));
+  document.querySelectorAll('.mv-table th[data-sort]').forEach((th) => {
+    const go = () => {
+      const k = th.getAttribute('data-sort');
+      if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = numeric.has(k) ? -1 : 1; }
+      document.querySelectorAll('.mv-table th[data-sort]').forEach((o) => o.setAttribute('aria-sort', o === th ? (sortDir > 0 ? 'ascending' : 'descending') : 'none'));
+      redraw();
+    };
+    th.addEventListener('click', go);
+    th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+  });
+  const filtered = () => {
+    const d = dash.data('levels');
+    if (d.status !== 'ok') return null;
+    const s = state();
+    const rows = d.data.filter((r) => (!s.game || r.game_id === s.game) && (!s.counted || r.counted === 'yes') && (!s.q || String(r.scene).toLowerCase().includes(s.q)));
+    const val = (r) => numeric.has(sortKey) ? (num(r[sortKey]) ? +r[sortKey] : -Infinity) : String(r[sortKey] || '');
+    rows.sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+    return {rows, total: d.data.length};
+  };
+  dash.draw('lv-count', (el) => { const f = filtered(); el.textContent = f ? `${fmtInt(f.rows.length)} of ${fmtInt(f.total)} scenes` : ''; });
+  const cols = ['game', 'scene', 'category', 'width_screens', 'height_screens', 'area_screens', 'width_ph', 'height_ph', 'width_norm', 'height_norm', 'area_norm', 'width', 'height', 'area', 'disk_mb'];
+  const show = (k, v) => {
+    if (v === '' || v == null) return '';
+    if (k === 'area' || k === 'area_norm') return fmtInt(+v);
+    if (k === 'area_screens' || k === 'width_screens' || k === 'height_screens') return fmt2(+v);
+    if (numeric.has(k)) return fmt1(+v);
+    return String(v);
+  };
+  dash.draw('lv-body', (el) => {
+    const d = dash.data('levels');
+    if (d.status !== 'ok') {
+      el.replaceChildren();
+      if (d.status === 'error') { const tr = el.insertRow(); const td = tr.insertCell(); td.colSpan = 16; td.textContent = 'The level data failed to load.'; }
+      return;
+    }
+    const f = filtered();
+    d3.select(el).selectAll('tr').data(f.rows, (r) => r.key).join('tr')
+      .attr('data-key', (r) => encodeURIComponent(r.key))
+      .attr('class', (r) => r.counted === 'yes' ? null : 'mv-off')
+      .each(function (r) {
+        const tr = this;
+        while (tr.cells.length < cols.length + 1) tr.insertCell();
+        cols.forEach((k, i) => { tr.cells[i].textContent = show(k, r[k]); });
+        const cell = tr.cells[cols.length];
+        let btn = cell.querySelector('button');
+        if (!btn) { btn = document.createElement('button'); btn.type = 'button'; btn.className = 'mv-btn'; btn.textContent = 'Show level preview'; cell.appendChild(btn); }
+        btn.disabled = !r.geo;
+        btn.onclick = () => openPreview(r.key, btn);
+      })
+      .order();
+  });
+})();
+</script>
+
+</div>
+</body>
+</html>
